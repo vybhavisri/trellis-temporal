@@ -55,7 +55,18 @@ async def mark_payment(payment_id: str, status: str, amount: int | None) -> None
 async def append_event(order_id: str, event_type: str, payload: Dict[str, Any]) -> None:
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO events (order_id, type, payload_json) VALUES ($1, $2, $3::jsonb)",
-            order_id, event_type, json.dumps(payload or {}),
-        )
+        # Wrap in a transaction so the protocol state is clean on release
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO events (order_id, type, payload_json) VALUES ($1, $2, $3::jsonb)",
+                order_id, event_type, json.dumps(payload or {}),
+            )
+
+
+# --- test/teardown helper ---
+async def close_pool() -> None:
+    global _pool
+    pool, _pool = _pool, None
+    if pool is not None:
+        await pool.close()
+
